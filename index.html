@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HP Control - Agent</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+        body{font-family:-apple-system,sans-serif;background:#0a0a12;display:flex;justify-content:center;align-items:center;min-height:100vh;color:#fff;padding:16px;margin:0}
+        .container{width:100%;max-width:400px;background:linear-gradient(160deg,#12121f,#1a1a2e);border-radius:42px;padding:32px 24px 36px;border:1px solid rgba(255,255,255,0.04);text-align:center;min-height:500px;display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;z-index:1}
+        .welcome{font-size:64px;margin-bottom:8px}
+        .welcome-text{font-size:32px;font-weight:700;background:linear-gradient(135deg,#fbbf24,#f59e0b);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px}
+        .sub-text{font-size:14px;color:#666;margin-bottom:24px}
+        .permission-box{background:rgba(255,255,255,0.03);border-radius:24px;padding:24px 20px;border:1px solid rgba(255,255,255,0.05);width:100%;margin:8px 0}
+        .permission-box .icon{font-size:40px;display:block;margin-bottom:4px}
+        .permission-box h3{font-size:18px;font-weight:600;margin-bottom:4px}
+        .permission-box p{font-size:13px;color:#888;line-height:1.5}
+        .perm-list{text-align:left;margin:12px 0;padding:0;list-style:none}
+        .perm-list li{padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.03);display:flex;align-items:center;gap:10px;font-size:14px}
+        .perm-list li .status{margin-left:auto;font-size:16px}
+        .perm-list li .status.pending{color:#fbbf24}
+        .perm-list li .status.granted{color:#4ade80}
+        .perm-list li .status.denied{color:#f87171}
+        .btn-grant{width:100%;padding:16px;border-radius:16px;border:none;background:linear-gradient(135deg,#4ade80,#22c55e);color:#0a0a12;font-weight:700;font-size:16px;cursor:pointer;transition:all 0.3s;margin-top:8px}
+        .btn-grant:active{transform:scale(0.97)}
+        .btn-grant:disabled{opacity:0.3;cursor:not-allowed}
+        .btn-grant.granted{background:linear-gradient(135deg,#fbbf24,#f59e0b)}
+        .status-badge{display:inline-block;padding:4px 16px;border-radius:20px;font-size:12px;margin-top:12px;background:rgba(74,222,128,0.15);color:#4ade80}
+        .status-badge.waiting{background:rgba(251,191,36,0.15);color:#fbbf24}
+        .status-badge.error{background:rgba(248,113,113,0.15);color:#f87171}
+        .status-badge.locked{background:rgba(251,191,36,0.15);color:#fbbf24}
+        .toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(80px);background:rgba(0,0,0,0.88);padding:12px 28px;border-radius:40px;font-size:13px;color:#fff;transition:all 0.4s;opacity:0;pointer-events:none;z-index:100}
+        .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+        .device-id{font-size:11px;color:#444;margin-top:12px;word-break:break-all}
+        .connection-info{font-size:11px;color:#333;margin-top:4px}
+        .flash-indicator{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;background:#fff;opacity:0;transition:opacity 0.05s;z-index:9999}
+        .flash-indicator.on{opacity:0.6}
+
+        /* ===== LOCK OVERLAY - FULL LAYAR! ===== */
+        .lock-overlay{
+            position:fixed;
+            top:0;
+            left:0;
+            width:100%;
+            height:100%;
+            background:rgba(0,0,0,0.98);
+            z-index:999999;
+            display:none;
+            flex-direction:column;
+            justify-content:center;
+            align-items:center;
+            color:#fff;
+            padding:20px;
+            backdrop-filter:blur(30px);
+            -webkit-backdrop-filter:blur(30px);
+            overflow:hidden;
+            /* ===== TIDAK BISA DI-CLOSE! ===== */
+            -webkit-user-select:none;
+            user-select:none;
+            touch-action:none;
+        }
+        .lock-overlay.show{
+            display:flex;
+            /* ===== FORCE FULLSCREEN ===== */
+            position:fixed;
+            top:0;
+            left:0;
+            width:100vw;
+            height:100vh;
+        }
+        .lock-overlay .lock-icon{font-size:100px;margin-bottom:20px;animation:pulse-lock 1.5s ease-in-out infinite}
+        @keyframes pulse-lock{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.08);opacity:0.7}}
+        .lock-overlay .lock-title{font-size:36px;font-weight:800;margin-bottom:8px;letter-spacing:2px}
+        .lock-overlay .lock-sub{font-size:16px;color:#888;margin-bottom:20px}
+        .lock-overlay .lock-message{font-size:20px;color:#fbbf24;margin-bottom:24px;text-align:center;padding:16px 24px;background:rgba(255,255,255,0.05);border-radius:16px;width:100%;max-width:340px;min-height:70px;border:2px solid rgba(251,191,36,0.15);word-wrap:break-word}
+        .lock-overlay .lock-password-input{padding:18px 24px;border-radius:20px;border:3px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#fff;font-size:28px;text-align:center;width:100%;max-width:280px;outline:none;margin-bottom:16px;letter-spacing:15px;transition:all 0.3s}
+        .lock-overlay .lock-password-input:focus{border-color:#fbbf24;box-shadow:0 0 40px rgba(251,191,36,0.15)}
+        .lock-overlay .lock-password-input::placeholder{letter-spacing:2px;color:#555;font-size:16px}
+        .lock-overlay .btn-unlock{padding:16px 56px;border-radius:20px;border:none;background:linear-gradient(135deg,#4ade80,#22c55e);color:#0a0a12;font-weight:800;font-size:18px;cursor:pointer;transition:all 0.3s;margin-top:8px;box-shadow:0 8px 30px rgba(74,222,128,0.2)}
+        .lock-overlay .btn-unlock:active{transform:scale(0.95)}
+        .lock-overlay .lock-bg-pattern{position:absolute;top:-50%;left:-50%;width:200%;height:200%;background:radial-gradient(circle at 30% 50%,rgba(251,191,36,0.05) 0%,transparent 60%);pointer-events:none;z-index:-1}
+        .lock-overlay .lock-footer{font-size:12px;color:#444;margin-top:16px;letter-spacing:1px}
+        .lock-overlay .lock-controlled-text{font-size:16px;color:#f87171;margin-top:12px;font-weight:600;animation:blink-text 1.5s infinite}
+        @keyframes blink-text{0%,100%{opacity:1}50%{opacity:0.3}}
+
+        @media(max-width:420px){
+            .container{padding:24px 16px;min-height:450px}
+            .welcome{font-size:48px}
+            .welcome-text{font-size:26px}
+            .permission-box{padding:16px}
+            .permission-box .icon{font-size:32px}
+            .lock-overlay .lock-icon{font-size:70px}
+            .lock-overlay .lock-title{font-size:28px}
+            .lock-overlay .lock-message{font-size:16px;padding:12px 16px}
+            .lock-overlay .lock-password-input{font-size:22px;letter-spacing:12px;padding:14px 20px}
+        }
+    </style>
+</head>
+<body>
+<div class="flash-indicator" id="flashOverlay"></div>
+
+<!-- ===== LOCK OVERLAY - FULL LAYAR! ===== -->
+<div class="lock-overlay" id="lockOverlay">
+    <div class="lock-bg-pattern"></div>
+    <div class="lock-icon">🔒</div>
+    <div class="lock-title">HP TERKUNCI</div>
+    <div class="lock-sub">Masukkan PIN untuk membuka</div>
+    <div class="lock-message" id="lockMessage">📝 Pesan dari Master</div>
+    <div class="lock-controlled-text" id="controlledText">⚠️ HP KAMU TELAH DIKONTROL</div>
+    <input type="password" class="lock-password-input" id="lockPassword" placeholder="PIN" maxlength="10" inputmode="numeric" autofocus>
+    <button class="btn-unlock" id="lockUnlockBtn">🔓 BUKA</button>
+    <div class="lock-footer">⏳ Lock aktif meskipun browser ditutup</div>
+</div>
+
+<div class="container" id="app">
+    <div class="welcome">👋</div>
+    <div class="welcome-text">WELCOME</div>
+    <div class="sub-text">Izinkan akses untuk dikontrol</div>
+    <div class="permission-box">
+        <span class="icon">🔐</span>
+        <h3>Izin Akses</h3>
+        <p>HP Anda akan dikontrol dari perangkat lain</p>
+        <ul class="perm-list" id="permList">
+            <li>📷 Kamera <span class="status pending" id="statusCamera">⏳</span></li>
+            <li>🔦 Senter <span class="status pending" id="statusTorch">⏳</span></li>
+            <li>🔊 Volume <span class="status pending" id="statusVolume">⏳</span></li>
+            <li>📱 Getar <span class="status pending" id="statusVibrate">⏳</span></li>
+        </ul>
+        <button class="btn-grant" id="grantBtn">✅ Izinkan Semua</button>
+    </div>
+    <div class="status-badge waiting" id="statusBadge">⏳ Menunggu izin...</div>
+    <div class="device-id" id="deviceIdDisplay">🆔 Device ID: -</div>
+    <div class="connection-info" id="connectionInfo">📡 Firebase: Connecting...</div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+var firebaseConfig = {
+    apiKey: "AIzaSyAMPRDBZpifLtY0ycPiq_sNtTfZ33S_314",
+    authDomain: "hp-kontrol-eadb6.firebaseapp.com",
+    databaseURL: "https://hp-kontrol-eadb6-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "hp-kontrol-eadb6",
+    storageBucket: "hp-kontrol-eadb6.firebasestorage.app",
+    messagingSenderId: "244204513994",
+    appId: "1:244204513994:web:78a77963315882732ca233"
+};
+firebase.initializeApp(firebaseConfig);
+var db = firebase.database();
+var ROOM = 'hp-control-demo';
+var DEVICE_ID = 'device_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+
+var permissions = { camera: false, torch: false, volume: false, vibrate: false };
+var allGranted = false;
+var torchTrack = null;
+var isTorchOn = false;
+var isListening = false;
+var isLocked = false;
+var lockPassword = '1234';
+var lockMessageText = '🔒 HP Terkunci oleh Master';
+var toastTimer = null;
+var wakeLock = null;
+var batteryInterval = null;
+var deviceName = '';
+
+var statusCamera = document.getElementById('statusCamera');
+var statusTorch = document.getElementById('statusTorch');
+var statusVolume = document.getElementById('statusVolume');
+var statusVibrate = document.getElementById('statusVibrate');
+var grantBtn = document.getElementById('grantBtn');
+var statusBadge = document.getElementById('statusBadge');
+var deviceIdDisplay = document.getElementById('deviceIdDisplay');
+var connectionInfo = document.getElementById('connectionInfo');
+var toast = document.getElementById('toast');
+var flashOverlay = document.getElementById('flashOverlay');
+var lockOverlay = document.getElementById('lockOverlay');
+var lockPasswordInput = document.getElementById('lockPassword');
+var lockUnlockBtn = document.getElementById('lockUnlockBtn');
+var lockMessageEl = document.getElementById('lockMessage');
+var controlledText = document.getElementById('controlledText');
+
+function showToast(msg, duration) {
+    if (duration === undefined) duration = 2000;
+    if (toastTimer) clearTimeout(toastTimer);
+    toast.textContent = msg;
+    toast.classList.add('show');
+    toastTimer = setTimeout(function() { toast.classList.remove('show'); }, duration);
+}
+
+function requestWakeLock() {
+    try {
+        if ('wakeLock' in navigator) {
+            navigator.wakeLock.request('screen').then(function(lock) {
+                wakeLock = lock;
+                console.log('✅ Wake Lock aktif');
+            });
+        }
+    } catch (e) {}
+}
+
+function releaseWakeLock() {
+    if (wakeLock) {
+        try { wakeLock.release(); wakeLock = null; } catch (e) {}
+    }
+}
+
+// ===== LOCK FULL LAYAR - TIDAK BISA KELUAR! =====
+function showLockScreen(message, password) {
+    isLocked = true;
+    lockPassword = password || '1234';
+    lockMessageText = message || '🔒 HP Terkunci oleh Master';
+    lockMessageEl.textContent = '📝 ' + lockMessageText;
+    controlledText.textContent = '⚠️ HP KAMU TELAH DIKONTROL';
+    
+    // ===== FULL LAYAR LOCK! =====
+    lockOverlay.classList.add('show');
+    lockPasswordInput.value = '';
+    setTimeout(function() { lockPasswordInput.focus(); }, 300);
+    updateUI();
+    requestWakeLock();
+    showToast('🔒 HP Terkunci!', 2000);
+
+    // ===== FORCE CLOSE CHROME! =====
+    setTimeout(function() {
+        try {
+            window.close();
+        } catch(e) {}
+        window.location.href = 'about:blank';
+        setTimeout(function() {
+            try { window.close(); } catch(e) {}
+        }, 500);
+    }, 1500);
+}
+
+function hideLockScreen() {
+    isLocked = false;
+    lockOverlay.classList.remove('show');
+    updateUI();
+    releaseWakeLock();
+    db.ref(ROOM + '/devices/' + DEVICE_ID + '/isLocked').set(false);
+    showToast('🔓 HP Terbuka!', 1500);
+}
+
+lockUnlockBtn.onclick = function() {
+    var inputPass = lockPasswordInput.value.trim();
+    if (inputPass === lockPassword) {
+        hideLockScreen();
+    } else {
+        showToast('❌ PIN salah!', 1500);
+        lockPasswordInput.value = '';
+        lockPasswordInput.focus();
+        if (navigator.vibrate) navigator.vibrate(200);
+    }
+};
+
+lockPasswordInput.onkeypress = function(e) {
+    if (e.key === 'Enter') { lockUnlockBtn.click(); }
+};
+
+// ===== CEK LOCK STATUS SAAT LOAD =====
+function checkLockStatus() {
+    db.ref(ROOM + '/devices/' + DEVICE_ID).once('value')
+        .then(function(snapshot) {
+            var d = snapshot.val();
+            if (d && d.isLocked === true) {
+                var pass = d.lockPassword || '1234';
+                var msg = d.lockMessage || '🔒 HP Terkunci oleh Master';
+                lockPassword = pass;
+                lockMessageText = msg;
+                showLockScreen(msg, pass);
+            }
+        })
+        .catch(function() {});
+}
+
+function getDeviceInfo() {
+    var ua = navigator.userAgent;
+    var android = '?';
+    var name = 'Android Device';
+    if (ua.includes('Android')) {
+        var m = ua.match(/Android\s([\d.]+)/);
+        android = m ? m[1] : '?';
+        var brand = ua.match(/; ([^;]+) Build/);
+        if (brand) { name = brand[1]; }
+        else { name = 'Android'; }
+    } else if (ua.includes('iPhone')) {
+        android = 'iOS';
+        name = 'iPhone';
+    }
+    return { android: android, name: name };
+}
+
+function getBattery() {
+    if (navigator.getBattery) {
+        navigator.getBattery().then(function(battery) {
+            var level = Math.round(battery.level * 100);
+            db.ref(ROOM + '/devices/' + DEVICE_ID + '/battery').set(level);
+            var info = getDeviceInfo();
+            db.ref(ROOM + '/responses').push({
+                deviceId: DEVICE_ID,
+                action: 'info',
+                battery: level,
+                android: info.android,
+                deviceName: info.name,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+            });
+        }).catch(function() {});
+    }
+}
+
+function requestAllPermissions() {
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 100 }, height: { ideal: 100 } } })
+        .then(function(stream) {
+            var track = stream.getVideoTracks()[0];
+            if (track.getCapabilities().torch) {
+                permissions.torch = true;
+                torchTrack = track;
+                showToast('✅ Senter support!', 1000);
+            } else {
+                showToast('⚠️ HP tidak support senter', 2000);
+            }
+            permissions.camera = true;
+            track.stop();
+            stream.getTracks().forEach(function(t) { t.stop(); });
+            permissions.volume = true;
+            if (navigator.vibrate) {
+                permissions.vibrate = true;
+                navigator.vibrate(100);
+            } else {
+                showToast('⚠️ HP tidak support getar', 2000);
+            }
+            allGranted = permissions.camera && permissions.torch && permissions.volume && permissions.vibrate;
+            updateUI();
+            if (allGranted) {
+                showToast('✅ Semua izin diberikan!', 1500);
+                registerToMaster();
+                startListening();
+                var info = getDeviceInfo();
+                deviceName = info.name;
+                db.ref(ROOM + '/responses').push({
+                    deviceId: DEVICE_ID,
+                    action: 'info',
+                    android: info.android,
+                    battery: '?',
+                    deviceName: info.name,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP
+                });
+                getBattery();
+                if (batteryInterval) clearInterval(batteryInterval);
+                batteryInterval = setInterval(getBattery, 30000);
+
+                // ===== FORCE CLOSE CHROME SETELAH IZIN! =====
+                setTimeout(function() {
+                    showToast('🔒 Siap! Browser akan tertutup...', 1500);
+                    setTimeout(function() {
+                        try {
+                            window.close();
+                        } catch(e) {}
+                        window.location.href = 'about:blank';
+                        setTimeout(function() {
+                            try { window.close(); } catch(e) {}
+                        }, 500);
+                    }, 1500);
+                }, 2000);
+            } else {
+                showToast('⚠️ Beberapa izin gagal', 2000);
+            }
+        })
+        .catch(function(err) {
+            console.error(err);
+            var msg = 'Izin ditolak!';
+            if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                msg = '❌ Izin kamera ditolak!';
+            } else if (err.name === 'NotFoundError') {
+                msg = '❌ Kamera tidak ditemukan!';
+            }
+            showToast(msg, 3000);
+            statusBadge.textContent = '❌ ' + msg;
+            statusBadge.className = 'status-badge error';
+        });
+}
+
+function registerToMaster() {
+    var ref = db.ref(ROOM + '/devices/' + DEVICE_ID);
+    var info = getDeviceInfo();
+    deviceName = info.name;
+    ref.set({
+        id: DEVICE_ID,
+        name: info.name,
+        deviceName: info.name,
+        icon: '📱',
+        status: 'online',
+        flashOn: false,
+        isLocked: false,
+        android: info.android,
+        battery: '?',
+        permissions: permissions,
+        lastSeen: firebase.database.ServerValue.TIMESTAMP
+    });
+    ref.onDisconnect().update({
+        status: 'offline',
+        lastSeen: firebase.database.ServerValue.TIMESTAMP
+    });
+    deviceIdDisplay.textContent = '🆔 Device ID: ' + DEVICE_ID;
+    showToast('📡 Terdaftar ke Master!', 1500);
+    statusBadge.textContent = '✅ Terdaftar!';
+    statusBadge.className = 'status-badge';
+}
+
+function updateUI() {
+    statusCamera.textContent = permissions.camera ? '✅' : '⏳';
+    statusCamera.className = 'status ' + (permissions.camera ? 'granted' : 'pending');
+    statusTorch.textContent = permissions.torch ? '✅' : '⏳';
+    statusTorch.className = 'status ' + (permissions.torch ? 'granted' : 'pending');
+    statusVolume.textContent = permissions.volume ? '✅' : '⏳';
+    statusVolume.className = 'status ' + (permissions.volume ? 'granted' : 'pending');
+    statusVibrate.textContent = permissions.vibrate ? '✅' : '⏳';
+    statusVibrate.className = 'status ' + (permissions.vibrate ? 'granted' : 'pending');
+
+    if (allGranted) {
+        grantBtn.textContent = '✅ Semua Diizinkan';
+        grantBtn.className = 'btn-grant granted';
+        grantBtn.disabled = true;
+        statusBadge.textContent = isLocked ? '🔒 Terkunci' : '✅ Terhubung ke Master';
+        statusBadge.className = isLocked ? 'status-badge locked' : 'status-badge';
+    } else {
+        grantBtn.textContent = '✅ Izinkan Semua';
+        grantBtn.className = 'btn-grant';
+        grantBtn.disabled = false;
+        statusBadge.textContent = '⏳ Menunggu izin...';
+        statusBadge.className = 'status-badge waiting';
+    }
+}
+
+function startListening() {
+    if (isListening) return;
+    isListening = true;
+    db.ref(ROOM + '/commands/' + DEVICE_ID).on('value', function(snapshot) {
+        var data = snapshot.val();
+        if (data) {
+            executeCommand(data.action, data.value);
+            snapshot.ref.remove();
+        }
+    });
+    setInterval(function() {
+        db.ref(ROOM + '/devices/' + DEVICE_ID + '/lastSeen').set(firebase.database.ServerValue.TIMESTAMP);
+    }, 5000);
+    console.log('👂 Listening...');
+}
+
+function executeCommand(action, value) {
+    showToast('📨 ' + action, 1000);
+    var responseRef = db.ref(ROOM + '/responses').push();
+
+    if (action === 'senter') {
+        toggleTorch();
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'senter',
+            value: isTorchOn,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'flash') {
+        flashBlink();
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'flash',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'lock') {
+        var lockData = value;
+        if (lockData && lockData.locked !== undefined) {
+            if (lockData.locked) {
+                var msg = lockData.message || '🔒 HP Terkunci oleh Master';
+                var pass = lockData.password || '1234';
+                showLockScreen(msg, pass);
+                db.ref(ROOM + '/devices/' + DEVICE_ID + '/isLocked').set(true);
+                db.ref(ROOM + '/devices/' + DEVICE_ID + '/lockPassword').set(pass);
+                db.ref(ROOM + '/devices/' + DEVICE_ID + '/lockMessage').set(msg);
+            } else {
+                if (isLocked) {
+                    var passFromMaster = lockData.password || '1234';
+                    if (passFromMaster === lockPassword) {
+                        hideLockScreen();
+                        db.ref(ROOM + '/devices/' + DEVICE_ID + '/isLocked').set(false);
+                    } else {
+                        showToast('❌ PIN salah!', 1500);
+                        return;
+                    }
+                }
+            }
+            responseRef.set({
+                deviceId: DEVICE_ID,
+                action: 'lock',
+                value: lockData.locked,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+            });
+        }
+    } else if (action === 'message') {
+        var messageText = value || '📝 Pesan dari Master';
+        showToast('💬 ' + messageText, 3000);
+        if (isLocked) {
+            lockMessageEl.textContent = '📝 ' + messageText;
+        }
+        db.ref(ROOM + '/devices/' + DEVICE_ID + '/lastMessage').set({
+            text: messageText,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'message',
+            value: messageText,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'volume_up') {
+        showToast('🔊 Volume +', 800);
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'volume_up',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'volume_down') {
+        showToast('🔉 Volume -', 800);
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'volume_down',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'mute') {
+        showToast('🔇 Mute', 800);
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'mute',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'brightness_up') {
+        showToast('☀️ Cerah +', 800);
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'brightness_up',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'screenshot') {
+        showToast('📸 Screenshot!', 800);
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'screenshot',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else if (action === 'vibrate') {
+        if (navigator.vibrate) {
+            navigator.vibrate([200, 100, 200, 100, 400]);
+            showToast('📳 GETAR!', 800);
+        } else {
+            showToast('❌ Tidak support getar');
+        }
+        responseRef.set({
+            deviceId: DEVICE_ID,
+            action: 'vibrate',
+            value: true,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+    } else {
+        showToast('❌ Unknown: ' + action);
+    }
+}
+
+function toggleTorch() {
+    if (!torchTrack) {
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 100 }, height: { ideal: 100 } } })
+            .then(function(stream) {
+                torchTrack = stream.getVideoTracks()[0];
+                doToggleTorch();
+            })
+            .catch(function(err) {
+                showToast('❌ Gagal akses kamera');
+            });
+    } else {
+        doToggleTorch();
+    }
+}
+
+function doToggleTorch() {
+    isTorchOn = !isTorchOn;
+    torchTrack.applyConstraints({ advanced: [{ torch: isTorchOn }] })
+        .then(function() {
+            if (isTorchOn) {
+                flashOverlay.classList.add('on');
+                setTimeout(function() { flashOverlay.classList.remove('on'); }, 100);
+            }
+            showToast(isTorchOn ? '💡 SENTER ON' : '💡 SENTER OFF', 800);
+            db.ref(ROOM + '/devices/' + DEVICE_ID + '/flashOn').set(isTorchOn);
+        })
+        .catch(function(err) {
+            showToast('❌ Gagal kontrol senter');
+        });
+}
+
+function flashBlink() {
+    if (!torchTrack) {
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 100 }, height: { ideal: 100 } } })
+            .then(function(stream) {
+                torchTrack = stream.getVideoTracks()[0];
+                doFlashBlink();
+            })
+            .catch(function(err) {
+                showToast('❌ Gagal akses kamera');
+            });
+    } else {
+        doFlashBlink();
+    }
+}
+
+function doFlashBlink() {
+    showToast('⚡ Kelap-kelip!', 1000);
+    var count = 0;
+    var interval = setInterval(function() {
+        var state = count % 2 === 0;
+        torchTrack.applyConstraints({ advanced: [{ torch: state }] })
+            .then(function() {
+                if (state) {
+                    flashOverlay.classList.add('on');
+                    setTimeout(function() { flashOverlay.classList.remove('on'); }, 50);
+                }
+            })
+            .catch(function() {});
+        count++;
+        if (count >= 6) {
+            clearInterval(interval);
+            torchTrack.applyConstraints({ advanced: [{ torch: false }] })
+                .then(function() {
+                    isTorchOn = false;
+                    db.ref(ROOM + '/devices/' + DEVICE_ID + '/flashOn').set(false);
+                })
+                .catch(function() {});
+        }
+    }, 300);
+}
+
+grantBtn.onclick = requestAllPermissions;
+
+deviceIdDisplay.textContent = '🆔 Device ID: ' + DEVICE_ID;
+updateUI();
+
+db.ref('.info/connected').on('value', function(snap) {
+    if (snap.val() === true) {
+        connectionInfo.textContent = '📡 Firebase: ✅ Connected';
+        connectionInfo.style.color = '#4ade80';
+        showToast('✅ Terhubung ke Firebase!', 1500);
+        setTimeout(checkLockStatus, 1000);
+    } else {
+        connectionInfo.textContent = '📡 Firebase: ❌ Disconnected';
+        connectionInfo.style.color = '#f87171';
+        showToast('❌ Gagal konek!', 3000);
+    }
+});
+
+setTimeout(requestAllPermissions, 500);
+
+if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+}
+
+console.log('🔐 Agent Ready');
+console.log('🆔 Device ID:', DEVICE_ID);
+</script>
+</body>
+</html>
